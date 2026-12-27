@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#121212">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<title>Control de Cambio de Agua</title>
+<style>
+* { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+body { background-color: #121212; color: #fff; display: flex; justify-content: center; padding: 20px; margin: 0; }
+.contenedor { background-color: #1e1e1e; border: 1px solid #333; border-radius: 12px; padding: 20px 20px 12px 20px; width: 100%; max-width: 400px; }
+.fila-superior { display: flex; gap: 10px; align-items: flex-end; margin-bottom: 12px; }
+.campo { flex: 1; text-align: center; }
+.campo label { display: block; font-size: 12px; color: #bbb; margin-bottom: 5px; font-weight: bold; }
+.campo input { width: 100%; padding: 12px; font-size: 18px; font-weight: bold; text-align: center; background-color: #2c2c2c; border: 1px solid #444; border-radius: 8px; color: #fff; }
+.campo input::placeholder { color: #777; font-weight: normal; }
+.btn-ok { padding: 12px 20px; font-size: 16px; font-weight: bold; background-color: #3b82f6; color: #fff; border: none; border-radius: 8px; cursor: pointer; height: 48px; }
+.btn-ok:active { background-color: #2563eb; }
+.fila-botones { display: flex; gap: 8px; margin-bottom: 15px; }
+.btn-sonido, .btn-pausa, .btn-limpiar { flex: 1; padding: 10px 6px; color: #fff; border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 13px; }
+.btn-sonido { background-color: #2c3545; border: 1px solid #3f4c63; }
+.btn-pausa { background-color: #b45309; border: 1px solid #d97706; }
+.btn-pausa.reanudar { background-color: #15803d; border: 1px solid #22c55e; }
+.btn-pausa:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-limpiar { background-color: #7f1d1d; border: 1px solid #991b1b; }
+.caja-lista { background-color: #161616; border: 1px solid #333; border-radius: 8px; padding: 15px; }
+.mensaje-vacio { text-align: center; color: #888; font-size: 14px; margin: 15px 0; }
+.item-lata { display: flex; flex-direction: column; gap: 8px; padding: 12px 10px; border-bottom: 1px solid #2a2a2a; font-size: 16px; }
+.item-info { display: flex; justify-content: space-between; align-items: center; width: 100%; }
+.item-lata.completada { background-color: #143622; color: #4ade80; }
+.item-lata.siguiente { border-left: 4px solid #3b82f6; background-color: #1e293b; }
+.item-lata.siguiente.pausada { border-left-color: #f59e0b; }
+.tiempo-restante-lata { font-size: 13px; font-weight: bold; color: #60a5fa; background-color: #0f172a; padding: 2px 8px; border-radius: 4px; border: 1px solid #1d4ed8; }
+.item-lata.siguiente.pausada .tiempo-restante-lata { color: #fbbf24; border-color: #d97706; }
+.barra-lata-fondo { width: 100%; height: 6px; background-color: #2c2c2c; border-radius: 4px; overflow: hidden; }
+.barra-lata-relleno { height: 100%; width: 0%; background-color: #3b82f6; transition: width 0.5s linear; }
+.item-lata.siguiente.pausada .barra-lata-relleno { background-color: #f59e0b; }
+.item-lata.completada .barra-lata-relleno { width: 100% !important; background-color: #4ade80; }
+.resumen-restantes { display: flex; justify-content: space-between; background-color: #000; padding: 12px 15px; border-radius: 6px; margin-top: 10px; font-weight: bold; }
+.resumen-restantes span:last-child { color: #3b82f6; font-size: 18px; }
+.firma-autor { text-align: center; font-size: 10px; color: #555; margin-top: 12px; letter-spacing: 0.5px; }
+</style>
+</head>
+<body>
+<div class="contenedor">
+  <div class="fila-superior">
+    <div class="campo">
+      <label>Nro LATAS</label>
+      <input type="number" id="nroLatas" placeholder="Ej: 6" min="1">
+    </div>
+    <div class="campo">
+      <label>TIEMPO (min)</label>
+      <input type="number" id="tiempoMin" placeholder="Ej: 15" min="1">
+    </div>
+    <button type="button" class="btn-ok" id="btnOk">OK</button>
+  </div>
+  <div class="fila-botones">
+    <button type="button" class="btn-sonido" id="btnSonido">🔔 Sonido</button>
+    <button type="button" class="btn-pausa" id="btnPausa" disabled>⏸️ Pausar</button>
+    <button type="button" class="btn-limpiar" id="btnLimpiar">🗑️ Limpiar</button>
+  </div>
+  <div class="caja-lista">
+    <div id="contenedorLista">
+      <div class="mensaje-vacio">Ingresa el número de latas y el tiempo en minutos, luego presiona <b>OK</b>.</div>
+    </div>
+    <div class="resumen-restantes">
+      <span>LATAS RESTANTES</span>
+      <span id="contadorRestantes">0</span>
+    </div>
+  </div>
+  <div class="firma-autor">@cybaralextremo - 2026 - @alextremonet</div>
+</div>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function() {
+    navigator.serviceWorker.register('sw.js').catch(function() {});
+  });
+}
+
+let listaHorarios = new Array();
+let intervaloAlarma = null;
+let estaPausado = false;
+let momentoPausa = null;
+const btnOk = document.getElementById('btnOk');
+const btnSonido = document.getElementById('btnSonido');
+const btnPausa = document.getElementById('btnPausa');
+const btnLimpiar = document.getElementById('btnLimpiar');
+btnOk.addEventListener('click', generarLista);
+btnSonido.addEventListener('click', sonarTimbre);
+btnPausa.addEventListener('click', alternarPausa);
+btnLimpiar.addEventListener('click', reiniciarLista);
+
+function generarLista() {
+  const nroLatas = parseInt(document.getElementById('nroLatas').value, 10);
+  const tiempoMin = parseInt(document.getElementById('tiempoMin').value, 10);
+  if (isNaN(nroLatas) || nroLatas <= 0 || isNaN(tiempoMin) || tiempoMin <= 0) {
+    alert("Por favor ingresa números válidos mayores a 0.");
+    return;
+  }
+  if (intervaloAlarma) clearInterval(intervaloAlarma);
+  listaHorarios = new Array();
+  estaPausado = false;
+  momentoPausa = null;
+  actualizarBotonPausa();
+  btnPausa.disabled = false;
+  const ahora = new Date();
+  const duracionMs = tiempoMin * 60000;
+  for (let i = 0; i < nroLatas; i++) {
+    const fechaInicio = new Date(ahora.getTime() + (i * duracionMs));
+    const fechaFin = new Date(ahora.getTime() + ((i + 1) * duracionMs));
+    listaHorarios.push({
+      numero: i + 1,
+      inicio: fechaInicio,
+      fecha: fechaFin,
+      horaTexto: formatearHora(fechaFin),
+      sonada: false
+    });
+  }
+  renderizarLista();
+  actualizarProgresoIndividual();
+  intervaloAlarma = setInterval(verificarTiempos, 1000);
+}
+
+function alternarPausa() {
+  if (listaHorarios.length === 0) return;
+  if (!estaPausado) {
+    estaPausado = true;
+    momentoPausa = Date.now();
+    clearInterval(intervaloAlarma);
+    intervaloAlarma = null;
+  } else {
+    const tiempoPausa = Date.now() - momentoPausa;
+    listaHorarios.forEach(function(item) {
+      if (!item.sonada) {
+        item.inicio = new Date(item.inicio.getTime() + tiempoPausa);
+        item.fecha = new Date(item.fecha.getTime() + tiempoPausa);
+        item.horaTexto = formatearHora(item.fecha);
+      }
+    });
+    estaPausado = false;
+    momentoPausa = null;
+    renderizarLista();
+    actualizarProgresoIndividual();
+    intervaloAlarma = setInterval(verificarTiempos, 1000);
+  }
+  actualizarBotonPausa();
+  aplicarEstiloPausa();
+}
+
+function actualizarBotonPausa() {
+  if (estaPausado) {
+    btnPausa.textContent = '▶️ Reanudar';
+    btnPausa.classList.add('reanudar');
+  } else {
+    btnPausa.textContent = '⏸️ Pausar';
+    btnPausa.classList.remove('reanudar');
+  }
+}
+
+function aplicarEstiloPausa() {
+  const tarjetaActiva = document.querySelector('.item-lata.siguiente');
+  if (!tarjetaActiva) return;
+  if (estaPausado) {
+    tarjetaActiva.classList.add('pausada');
+  } else {
+    tarjetaActiva.classList.remove('pausada');
+  }
+}
+
+function formatearHora(fecha) {
+  return fecha.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function formatearCuentaRegresiva(ms) {
+  const totalSegundos = Math.max(0, Math.ceil(ms / 1000));
+  const minutos = Math.floor(totalSegundos / 60);
+  const segundos = totalSegundos % 60;
+  return String(minutos).padStart(2, '0') + ':' + String(segundos).padStart(2, '0');
+}
+
+function renderizarLista() {
+  const contenedor = document.getElementById('contenedorLista');
+  contenedor.innerHTML = '';
+  let restantes = 0;
+  let siguienteEncontrado = false;
+  listaHorarios.forEach(function(item, index) {
+    if (!item.sonada) restantes++;
+    const div = document.createElement('div');
+    div.className = 'item-lata';
+    let esSiguiente = false;
+    if (item.sonada) {
+      div.classList.add('completada');
+    } else if (!siguienteEncontrado) {
+      div.classList.add('siguiente');
+      if (estaPausado) div.classList.add('pausada');
+      siguienteEncontrado = true;
+      esSiguiente = true;
+    }
+    const estado = item.sonada
+      ? '<span>✅ Listo</span>'
+      : (esSiguiente
+          ? '<span class="tiempo-restante-lata" id="restante-' + index + '">⏳ 00:00</span>'
+          : '<span>⏳ Pendiente</span>');
+    const anchoInicial = item.sonada ? '100%' : '0%';
+    div.innerHTML =
+      '<div class="item-info"><span><b>Lata #' + item.numero + '</b></span><span>' + item.horaTexto + '</span>' + estado + '</div>' +
+      '<div class="barra-lata-fondo"><div class="barra-lata-relleno" id="barra-' + index + '" style="width:' + anchoInicial + '"></div></div>';
+    contenedor.appendChild(div);
+  });
+  document.getElementById('contadorRestantes').textContent = restantes;
+  if (restantes === 0 && listaHorarios.length > 0) btnPausa.disabled = true;
+}
+
+function actualizarProgresoIndividual() {
+  const ahora = estaPausado && momentoPausa ? momentoPausa : Date.now();
+  const indiceSiguiente = listaHorarios.findIndex(function(item) { return !item.sonada; });
+  if (indiceSiguiente === -1) return;
+  const itemActual = listaHorarios[indiceSiguiente];
+  const inicioMs = itemActual.inicio.getTime();
+const finMs = itemActual.fecha.getTime();
+const duracionTotal = finMs - inicioMs;
+const transcurrido = ahora - inicioMs;
+const porcentaje = Math.min(100, Math.max(0, (transcurrido / duracionTotal) * 100));
+const restanteMs = finMs - ahora;
+const barraEl = document.getElementById('barra-' + indiceSiguiente);
+const textoEl = document.getElementById('restante-' + indiceSiguiente);
+if (barraEl) barraEl.style.width = porcentaje + '%';
+if (textoEl) textoEl.textContent = (estaPausado ? '⏸️ ' : '⏳ ') + formatearCuentaRegresiva(restanteMs);
+}
+function verificarTiempos() {
+if (estaPausado) return;
+const ahora = new Date();
+let huboCambio = false;
+listaHorarios.forEach(function(item) {
+if (!item.sonada && ahora >= item.fecha) {
+item.sonada = true;
+huboCambio = true;
+sonarTimbre();
+}
+});
+if (huboCambio) renderizarLista();
+actualizarProgresoIndividual();
+}
+function sonarTimbre() {
+try {
+if (navigator.vibrate) {
+navigator.vibrate([300, 100, 300, 100, 300]);
+}
+} catch (e) {}
+try {
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+const ctx = new AudioCtx();
+for (let i = 0; i < 3; i++) {
+const osc = ctx.createOscillator();
+const gain = ctx.createGain();
+osc.type = 'sine';
+osc.frequency.setValueAtTime(880, ctx.currentTime + i * 0.4);
+gain.gain.setValueAtTime(0.5, ctx.currentTime + i * 0.4);
+gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + i * 0.4 + 0.3);
+osc.connect(gain);
+gain.connect(ctx.destination);
+osc.start(ctx.currentTime + i * 0.4);
+osc.stop(ctx.currentTime + i * 0.4 + 0.3);
+}
+} catch (e) {}
+}
+function reiniciarLista() {
+if (intervaloAlarma) clearInterval(intervaloAlarma);
+intervaloAlarma = null;
+listaHorarios = new Array();
+estaPausado = false;
+momentoPausa = null;
+actualizarBotonPausa();
+btnPausa.disabled = true;
+document.getElementById('nroLatas').value = '';
+document.getElementById('tiempoMin').value = '';
+document.getElementById('contenedorLista').innerHTML = 'Ingresa el número de latas y el tiempo en minutos, luego presiona OK.';
+document.getElementById('contadorRestantes').textContent = '0';
+}
+
+</script>
+</body>
+</html>
+
